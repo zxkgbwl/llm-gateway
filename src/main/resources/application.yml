@@ -79,6 +79,15 @@ gateway:
   events:
     settlement-topic: gateway.settlements
 
+  cache:
+    ttl-seconds: 3600          # 精确缓存 TTL；时效性强的内容靠第 3 步的规则排除，不靠缩短 TTL
+    semantic:
+      enabled: true
+      embedding-model: gemini-embedding-001
+      dimensions: 768          # 改维度要先 FT.DROPINDEX idx:cache:sem 再重启
+      threshold: 0.95          # 余弦相似度下限，先占位；第 3 步用实验数据校准
+      timeout-ms: 1500         # embedding + 检索的总时限，超时按未命中走上游
+
 management:
   endpoints:
     web:

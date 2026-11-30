@@ -3,6 +3,7 @@ package io.github.zxkgbwl.llmgateway.api;
 // import 按实际包路径调整
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.zxkgbwl.llmgateway.cache.*;
 import io.github.zxkgbwl.llmgateway.cost.PriceTable;
 import io.github.zxkgbwl.llmgateway.cost.PricingProperties;
 import io.github.zxkgbwl.llmgateway.events.KafkaSettlementPublisher;
@@ -14,9 +15,17 @@ import io.github.zxkgbwl.llmgateway.quota.RedisTpmLimiter;
 import io.github.zxkgbwl.llmgateway.quota.TpmLimiter;
 import io.github.zxkgbwl.llmgateway.sse.SseDecoder;
 import io.github.zxkgbwl.llmgateway.tenant.ApiKeyFilter;
+import io.lettuce.core.ClientOptions;
+import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisURI;
+import io.lettuce.core.api.StatefulRedisConnection;
+import io.lettuce.core.codec.ByteArrayCodec;
+import io.lettuce.core.protocol.ProtocolVersion;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.netty.channel.ChannelOption;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -47,6 +56,9 @@ import java.util.stream.Collectors;
 @Configuration
 @EnableConfigurationProperties({TenantProperties.class, ModelAliasProperties.class, PricingProperties.class})
 public class GatewayConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(GatewayConfig.class);
+
     @Bean
     public TenantRegistry tenantRegistry(TenantProperties tenantProperties) {
         return new TenantRegistry(tenantProperties.tenants());
@@ -109,12 +121,13 @@ public class GatewayConfig {
     }
 
     @Bean
-    public FailoverClient failoverClient(StreamingClient streamingClient,
-                                         CooldownRegistry cooldowns,
+    public FailoverClient failoverClient(StreamingClient streamingClient, CooldownRegistry cooldowns,
                                          @Value("${gateway.failover.first-byte-budget-seconds:15}") long firstByteBudgetSeconds,
-                                         @Value("${gateway.failover.per-attempt-seconds:5}") long perAttemptSeconds) {
+                                         @Value("${gateway.failover.per-attempt-seconds:5}") long perAttemptSeconds,
+                                         MeterRegistry registry) {
         return new FailoverClient(streamingClient::stream, cooldowns,
-                Duration.ofSeconds(firstByteBudgetSeconds), Clock.systemUTC(), Duration.ofSeconds(perAttemptSeconds));
+                Duration.ofSeconds(firstByteBudgetSeconds), Clock.systemUTC(),
+                Duration.ofSeconds(perAttemptSeconds), registry);
     }
 
 
@@ -149,4 +162,60 @@ public class GatewayConfig {
     public StreamMetrics streamMetrics(MeterRegistry registry) {
         return new StreamMetrics(registry);
     }
+
+    @Bean
+    public ExactCache exactCache(ReactiveStringRedisTemplate redis, ObjectMapper json, MeterRegistry registry,
+                                 @Value("${gateway.cache.ttl-seconds:3600}") long ttlSeconds) {
+        return new ExactCache(redis, json, Duration.ofSeconds(ttlSeconds), registry);
+    }
+
+    @Bean
+    public Embedder embedder(WebClient.Builder builder, @Value("${GEMINI_API_KEY}") String geminiKey,
+                             @Value("${gateway.cache.semantic.embedding-model:gemini-embedding-001}") String model,
+                             @Value("${gateway.cache.semantic.dimensions:768}") int dims) {
+        return new GeminiEmbedder(builder, "https://generativelanguage.googleapis.com", geminiKey, model, dims);
+    }
+
+    /** 向量检索专用连接：RESP2（FT.SEARCH 返回格式固定），超时和 TPM 那边一样 500ms */
+    @Bean(destroyMethod = "shutdown")
+    public RedisClient vectorRedisClient(@Value("${spring.data.redis.host}") String host,
+                                         @Value("${spring.data.redis.port}") int port) {
+        RedisClient client = RedisClient.create(RedisURI.builder()
+                .withHost(host).withPort(port).withTimeout(Duration.ofMillis(500)).build());
+        client.setOptions(ClientOptions.builder().protocolVersion(ProtocolVersion.RESP2).build());
+        return client;
+    }
+
+    @Bean
+    public ResponseCache responseCache(ExactCache exact, Embedder embedder, RedisClient vectorRedisClient,
+                                       MeterRegistry registry,
+                                       @Value("${gateway.cache.semantic.enabled:true}") boolean enabled,
+                                       @Value("${gateway.cache.semantic.dimensions:768}") int dims,
+                                       @Value("${gateway.cache.semantic.threshold:0.95}") double threshold,
+                                       @Value("${gateway.cache.semantic.timeout-ms:1500}") long timeoutMs,
+                                       @Value("${gateway.cache.ttl-seconds:3600}") long ttlSeconds) {
+        SemanticCache semantic = enabled
+                ? connectSemantic(embedder, vectorRedisClient, registry, dims, threshold,
+                Duration.ofSeconds(ttlSeconds), Duration.ofMillis(timeoutMs))
+                : null;
+        return new ResponseCache(exact, semantic);
+    }
+
+    /** 连不上 Redis 或建不了索引：不启用语义缓存，只保留精确缓存，不影响启动 */
+    private static SemanticCache connectSemantic(Embedder embedder, RedisClient client, MeterRegistry registry,
+                                                 int dims, double threshold, Duration ttl, Duration timeout) {
+        StatefulRedisConnection<byte[], byte[]> conn = null;
+        try {
+            conn = client.connect(ByteArrayCodec.INSTANCE);
+            RedisVectorStore store = new RedisVectorStore(conn, dims);
+            store.ensureIndex().block(Duration.ofSeconds(3));
+            log.info("语义缓存已启用：dims={} threshold={}", dims, threshold);
+            return new SemanticCache(embedder, store, threshold, ttl, timeout, registry);
+        } catch (RuntimeException e) {
+            if (conn != null) conn.close();
+            log.warn("语义缓存未启用（只保留精确缓存）：{}", e.toString());
+            return null;
+        }
+    }
+
 }

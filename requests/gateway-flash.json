@@ -3,5 +3,5 @@
   "stream": true,
   "stream_options": {"include_usage": true},
   "max_tokens": 500,
-  "messages": [{"role": "user", "content": "Write a 500-word introduction to the printing press."}]
+  "messages": [{"role": "user", "content": "In one sentence, what is a KV cache in LLM inference?"}]
 }

@@ -1,6 +1,10 @@
 package io.github.zxkgbwl.llmgateway.api;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.zxkgbwl.llmgateway.cache.AnswerRecorder;
+import io.github.zxkgbwl.llmgateway.cache.CacheKeys;
+import io.github.zxkgbwl.llmgateway.cache.CachedAnswer;
+import io.github.zxkgbwl.llmgateway.cache.ExactCache;
 import io.github.zxkgbwl.llmgateway.common.ChatRequest;
 import io.github.zxkgbwl.llmgateway.common.RequestTrace;
 import io.github.zxkgbwl.llmgateway.metrics.StreamMetrics;
@@ -15,13 +19,17 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import io.github.zxkgbwl.llmgateway.cache.ResponseCache;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.function.Consumer;
 
 @RestController
 public class ChatCompletionsController {
@@ -34,13 +42,16 @@ public class ChatCompletionsController {
     private final double inputFactor;
     private final Duration firstTokenTimeout;
     private final StreamMetrics metrics;
+    private final ResponseCache cache;
+    static final String CACHE_HEADER = "x-gateway-cache";
 
     public ChatCompletionsController(FailoverClient client, ProviderRouter router,  ObjectMapper json,
                                      QuotaSettler settler,
                                      @Value("${gateway.quota.input-factor: 1.3}") double inputFactor,
                                      @Value("${gateway.timeouts.first-token-seconds:60}") long firstTokenSeconds,
                                      @Value("${gateway.failover.first-byte-budget-seconds:15}") long firstByteBudgetSeconds,
-                                     StreamMetrics metrics) {
+                                     StreamMetrics metrics,
+                                     ResponseCache cache) {
         // 首 token 超时必须比首字节总预算长：首字节前的失败要交给 FailoverClient 重试或切换
         if (firstTokenSeconds <= firstByteBudgetSeconds) {
             throw new IllegalStateException("gateway.timeouts.first-token-seconds (" + firstTokenSeconds
@@ -53,45 +64,30 @@ public class ChatCompletionsController {
         this.inputFactor = inputFactor;
         this.firstTokenTimeout = Duration.ofSeconds(firstTokenSeconds);
         this.metrics = metrics;
+        this.cache = cache;
     }
 
     @PostMapping("/v1/chat/completions")
-    public ResponseEntity<Flux<ServerSentEvent<String>>> chat(@RequestBody ChatCompletionRequest request,
-                                                              ServerWebExchange exchange) {
+    public Mono<ResponseEntity<Flux<ServerSentEvent<String>>>> chat(
+            @RequestBody ChatCompletionRequest request,
+            @RequestHeader(value = CACHE_HEADER, required = false) String cacheDirective, ServerWebExchange exchange) {
+
         if (!Boolean.TRUE.equals(request.stream())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only stream=true is supported");
         }
         Tenant tenant = exchange.getRequiredAttribute(Tenant.ATTR);
-        List<Candidate> candidateList= router.route(request.model());
+        List<Candidate> candidateList = router.route(request.model());
         ChatRequest chatRequest = toChatRequest(request, tenant.defaultMaxTokens());
         int estimatedInput = QuotaSettler.estimateInput(chatRequest, inputFactor);
 
-        Flux<ServerSentEvent<String>> body = Flux.defer(() ->{
-                    //编码器有状态，每次新建一个
-                    OpenAiChunkEncoder encoder = new OpenAiChunkEncoder(json, request.model(), request.includeUsage());
-                    // 请求级追踪：实际服务的候选和计时点，指标和结算都从这里读
-                    RequestTrace trace = RequestTrace.start();
-                    StreamMetrics.Recorder rec = metrics.start(tenant.id(), request.model(), trace);
-                    return rec.observe(settler.meter(tenant,
-                                    request.model(),
-                                    estimatedInput,
-                                    chatRequest.maxTokens(),
-                                    trace,
-                                    () -> FirstTokenTimeout.apply(
-                                            client.streamWithFailover(candidateList, chatRequest, trace::onAttempt),
-                                            firstTokenTimeout)
-                                    )
-                            )
-                            .concatMapIterable(encoder::encode)
-                            .map(data -> ServerSentEvent.<String>builder(data).build());
-
-        })
-        .doOnCancel(()-> log.info("客户端断开，取消上游请求：model={}", request.model()))
-        .doFinally(signal->log.info("流结束：model={}, signal={}", request.model(), signal));
-
-        return ResponseEntity.ok()
-                .header("X-Accel-Buffering", "no")
-                .body(body);
+        // 客户端显式跳过缓存：不读也不写
+        boolean bypass = "bypass".equalsIgnoreCase(cacheDirective);
+        // 先查缓存再决定响应：命中与否要写进响应头
+        return cache.lookup(tenant.id(), chatRequest, bypass)
+                .map(l -> l.isHit()
+                        ? respond(l.result(), replayBody(request, l.answer()))
+                        : respond(l.result(), upstreamBody(request, tenant, candidateList, chatRequest,
+                        estimatedInput, l.store())));
     }
 
     // OpenAI 请求 → 内部统一请求;
@@ -101,6 +97,49 @@ public class ChatCompletionsController {
                 .map(m -> new ChatRequest.Message(ChatRequest.Role.valueOf(m.role().toUpperCase()), m.content())) // 如果内部的 role 是枚举，在这里做映射
                 .toList();
         return new ChatRequest(request.model(), messages, maxTokens);
+    }
+
+    private Flux<ServerSentEvent<String>> upstreamBody(ChatCompletionRequest request, Tenant tenant,
+                                                       List<Candidate> candidateList, ChatRequest chatRequest,
+                                                       int estimatedInput, Consumer<CachedAnswer> store) {
+        return Flux.defer(() -> {
+            OpenAiChunkEncoder encoder = new OpenAiChunkEncoder(json, request.model(), request.includeUsage());
+            RequestTrace trace = RequestTrace.start();
+            StreamMetrics.Recorder rec = metrics.start(tenant.id(), request.model(), trace);
+            Flux<StreamEvent> events = rec.observe(settler.meter(tenant,
+                    request.model(),
+                    estimatedInput,
+                    chatRequest.maxTokens(),
+                    trace,
+                    () -> FirstTokenTimeout.apply(
+                            client.streamWithFailover(candidateList, chatRequest, trace::onAttempt),
+                            firstTokenTimeout)));
+            events = new AnswerRecorder().record(events, store);
+            return events.concatMapIterable(encoder::encode)
+                    .map(data -> ServerSentEvent.<String>builder(data).build());
+
+        })
+                .doOnCancel(() -> log.info("客户端断开，取消上游请求：model={}", request.model()))
+                .doFinally(signal -> log.info("流结束：model={}, signal={}", request.model(), signal));
+
+    }
+
+    private Flux<ServerSentEvent<String>> replayBody(ChatCompletionRequest request, CachedAnswer hit) {
+        return Flux.defer(() -> {
+            OpenAiChunkEncoder encoder = new OpenAiChunkEncoder(json, request.model(), request.includeUsage());
+            return AnswerRecorder.replay(hit).
+                    concatMapIterable(encoder::encode)
+                    .map(data -> ServerSentEvent.<String>builder(data).build());
+
+        });
+    }
+
+    private static ResponseEntity<Flux<ServerSentEvent<String>>> respond(String cacheResult,
+                                                                         Flux<ServerSentEvent<String>> body) {
+        return ResponseEntity.ok()
+                .header("X-Accel-Buffering", "no")
+                .header(CACHE_HEADER, cacheResult)
+                .body(body);
     }
 
  }
