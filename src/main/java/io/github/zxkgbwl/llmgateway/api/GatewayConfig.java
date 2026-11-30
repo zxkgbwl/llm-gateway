@@ -198,7 +198,7 @@ public class GatewayConfig {
                 ? connectSemantic(embedder, vectorRedisClient, registry, dims, threshold,
                 Duration.ofSeconds(ttlSeconds), Duration.ofMillis(timeoutMs))
                 : null;
-        return new ResponseCache(exact, semantic);
+        return new ResponseCache(exact, semantic, registry);
     }
 
     /** 连不上 Redis 或建不了索引：不启用语义缓存，只保留精确缓存，不影响启动 */
@@ -217,5 +217,12 @@ public class GatewayConfig {
             return null;
         }
     }
+
+    @Bean
+    public CacheSettler cacheSettler(PriceTable prices, MeterRegistry registry, SettlementListener listener) {
+        return new CacheSettler(prices, registry, listener);
+    }
+
+
 
 }

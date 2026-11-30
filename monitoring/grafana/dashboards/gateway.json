@@ -64,6 +64,41 @@
       "targets": [
         { "expr": "sum by (outcome) (increase(gateway_requests_total[5m]))", "legendFormat": "{{outcome}}" }
       ]
+    },
+    {
+      "type": "stat", "title": "缓存总命中率",
+      "gridPos": { "x": 0, "y": 24, "w": 6, "h": 8 },
+      "datasource": { "uid": "prom" },
+      "fieldConfig": { "defaults": { "unit": "percentunit" } },
+      "targets": [
+        { "expr": "sum(rate(gateway_cache_lookups_total{result=\"hit\"}[5m])) / sum(rate(gateway_cache_lookups_total{layer=\"exact\"}[5m]))" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "语义层命中率",
+      "gridPos": { "x": 6, "y": 24, "w": 6, "h": 8 },
+      "datasource": { "uid": "prom" },
+      "fieldConfig": { "defaults": { "unit": "percentunit" } },
+      "targets": [
+        { "expr": "sum(rate(gateway_cache_lookups_total{layer=\"semantic\",result=\"hit\"}[5m])) / sum(rate(gateway_cache_lookups_total{layer=\"semantic\",result=~\"hit|miss\"}[5m]))" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "miss 路径额外延迟 P95（embedding + 检索）",
+      "gridPos": { "x": 12, "y": 24, "w": 6, "h": 8 },
+      "datasource": { "uid": "prom" },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(gateway_cache_semantic_lookup_duration_seconds_bucket{result=\"miss\"}[5m])))", "legendFormat": "P95" }
+      ]
+    },
+    {
+      "type": "timeseries", "title": "缓存省下的 token/s",
+      "gridPos": { "x": 18, "y": 24, "w": 6, "h": 8 },
+      "datasource": { "uid": "prom" },
+      "targets": [
+        { "expr": "sum by (layer, type) (rate(gateway_cache_saved_tokens_total[5m]))", "legendFormat": "{{layer}} {{type}}" }
+      ]
     }
   ]
 }

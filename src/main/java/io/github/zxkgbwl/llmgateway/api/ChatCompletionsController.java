@@ -1,10 +1,7 @@
 package io.github.zxkgbwl.llmgateway.api;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.zxkgbwl.llmgateway.cache.AnswerRecorder;
-import io.github.zxkgbwl.llmgateway.cache.CacheKeys;
-import io.github.zxkgbwl.llmgateway.cache.CachedAnswer;
-import io.github.zxkgbwl.llmgateway.cache.ExactCache;
+import io.github.zxkgbwl.llmgateway.cache.*;
 import io.github.zxkgbwl.llmgateway.common.ChatRequest;
 import io.github.zxkgbwl.llmgateway.common.RequestTrace;
 import io.github.zxkgbwl.llmgateway.metrics.StreamMetrics;
@@ -25,7 +22,6 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import io.github.zxkgbwl.llmgateway.cache.ResponseCache;
 
 import java.time.Duration;
 import java.util.List;
@@ -44,6 +40,7 @@ public class ChatCompletionsController {
     private final StreamMetrics metrics;
     private final ResponseCache cache;
     static final String CACHE_HEADER = "x-gateway-cache";
+    private final CacheSettler cacheSettler;
 
     public ChatCompletionsController(FailoverClient client, ProviderRouter router,  ObjectMapper json,
                                      QuotaSettler settler,
@@ -51,7 +48,8 @@ public class ChatCompletionsController {
                                      @Value("${gateway.timeouts.first-token-seconds:60}") long firstTokenSeconds,
                                      @Value("${gateway.failover.first-byte-budget-seconds:15}") long firstByteBudgetSeconds,
                                      StreamMetrics metrics,
-                                     ResponseCache cache) {
+                                     ResponseCache cache,
+                                     CacheSettler cacheSettler) {
         // 首 token 超时必须比首字节总预算长：首字节前的失败要交给 FailoverClient 重试或切换
         if (firstTokenSeconds <= firstByteBudgetSeconds) {
             throw new IllegalStateException("gateway.timeouts.first-token-seconds (" + firstTokenSeconds
@@ -65,6 +63,7 @@ public class ChatCompletionsController {
         this.firstTokenTimeout = Duration.ofSeconds(firstTokenSeconds);
         this.metrics = metrics;
         this.cache = cache;
+        this.cacheSettler = cacheSettler;
     }
 
     @PostMapping("/v1/chat/completions")
@@ -85,7 +84,7 @@ public class ChatCompletionsController {
         // 先查缓存再决定响应：命中与否要写进响应头
         return cache.lookup(tenant.id(), chatRequest, bypass)
                 .map(l -> l.isHit()
-                        ? respond(l.result(), replayBody(request, l.answer()))
+                        ? respond(l.result(), replayBody(request, tenant, candidateList, l))
                         : respond(l.result(), upstreamBody(request, tenant, candidateList, chatRequest,
                         estimatedInput, l.store())));
     }
@@ -124,13 +123,15 @@ public class ChatCompletionsController {
 
     }
 
-    private Flux<ServerSentEvent<String>> replayBody(ChatCompletionRequest request, CachedAnswer hit) {
+    /** 命中：不打上游、不扣 TPM、不进延迟指标；只留账（settlement 日志 + Kafka 事件） */
+    private Flux<ServerSentEvent<String>> replayBody(ChatCompletionRequest request, Tenant tenant,
+                                                     List<Candidate> candidateList, CacheLookup hit) {
         return Flux.defer(() -> {
+            cacheSettler.onHit(tenant.id(), request.model(), candidateList, hit.answer(), hit.layer());
             OpenAiChunkEncoder encoder = new OpenAiChunkEncoder(json, request.model(), request.includeUsage());
-            return AnswerRecorder.replay(hit).
-                    concatMapIterable(encoder::encode)
+            return AnswerRecorder.replay(hit.answer())
+                    .concatMapIterable(encoder::encode)
                     .map(data -> ServerSentEvent.<String>builder(data).build());
-
         });
     }
 

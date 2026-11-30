@@ -1,0 +1,25 @@
+# SAME：应该命中
+SAME	how do I return an item	how can I send this back
+SAME	what is a KV cache	explain KV cache in LLM inference
+SAME	how do I reset my password	I forgot my password, how do I change it
+SAME	what are your business hours	when are you open
+SAME	how do I cancel my subscription	I want to cancel my plan, what are the steps
+SAME	what is the capital of France	which city is the capital of France
+SAME	explain what a mutex is	what's a mutex
+SAME	how do I track my order	where can I see the status of my order
+SAME	怎么退货	东西怎么退
+# DIFF：话题相同或相近，但答案不同，不该命中
+DIFF	weather in Beijing tomorrow	weather in Shanghai tomorrow
+DIFF	is this item returnable	is this item non-returnable
+DIFF	refund within 30 days	refund within 60 days
+DIFF	how do I enable two-factor authentication	how do I disable two-factor authentication
+DIFF	convert 100 USD to EUR	convert 1000 USD to EUR
+DIFF	what is the capital of France	what is the capital of Spain
+DIFF	how to open a bank account	how to close a bank account
+DIFF	explain TCP	explain UDP
+DIFF	what is a mutex	what is a semaphore
+DIFF	who won the 2022 World Cup	who won the 2018 World Cup
+DIFF	how do I return an item	what is your return policy for gift cards
+DIFF	退货要几天	换货要几天
+# DIFF：完全无关
+DIFF	how do I return an item	what is the weather today

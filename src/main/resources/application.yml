@@ -85,7 +85,7 @@ gateway:
       enabled: true
       embedding-model: gemini-embedding-001
       dimensions: 768          # 改维度要先 FT.DROPINDEX idx:cache:sem 再重启
-      threshold: 0.95          # 余弦相似度下限，先占位；第 3 步用实验数据校准
+      threshold: 0.96          # 余弦相似度下限，先占位；第 3 步用实验数据校准
       timeout-ms: 1500         # embedding + 检索的总时限，超时按未命中走上游
 
 management:

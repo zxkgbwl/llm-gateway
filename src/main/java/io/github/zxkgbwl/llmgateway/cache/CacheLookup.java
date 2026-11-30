@@ -24,4 +24,9 @@ public record CacheLookup(String result, CachedAnswer answer, Consumer<CachedAns
     public boolean isHit() {
         return answer != null;
     }
+
+    /** exact / semantic；未命中为 null */
+    public String layer() {
+        return isHit() ? result.substring("hit-".length()) : null;
+    }
 }

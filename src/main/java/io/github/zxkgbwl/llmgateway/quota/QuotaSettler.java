@@ -137,7 +137,7 @@ public class QuotaSettler {
             try {
                 listener.onSettled(new SettlementEvent(meter.requestId, System.currentTimeMillis(),
                         meter.tenant.id(), meter.model, meter.trace.providerKey(), outcome.name(), s.source().name(),
-                        meter.reserved, s.input(), s.output(), s.cacheRead(), cost, estimated));
+                        meter.reserved, s.input(), s.output(), s.cacheRead(), cost, estimated,null, null));
             } catch (RuntimeException e) {
                 log.warn("结算事件回调失败：requestId={}", meter.requestId, e);
             }
