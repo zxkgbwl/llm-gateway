@@ -13,6 +13,7 @@ import io.github.zxkgbwl.llmgateway.provider.*;
 import io.github.zxkgbwl.llmgateway.quota.QuotaSettler;
 import io.github.zxkgbwl.llmgateway.quota.RedisTpmLimiter;
 import io.github.zxkgbwl.llmgateway.quota.TpmLimiter;
+import io.github.zxkgbwl.llmgateway.routing.LatencyTracker;
 import io.github.zxkgbwl.llmgateway.sse.SseDecoder;
 import io.github.zxkgbwl.llmgateway.tenant.ApiKeyFilter;
 import io.lettuce.core.ClientOptions;
@@ -159,8 +160,8 @@ public class GatewayConfig {
     }
 
     @Bean
-    public StreamMetrics streamMetrics(MeterRegistry registry) {
-        return new StreamMetrics(registry);
+    public StreamMetrics streamMetrics(MeterRegistry registry, LatencyTracker latencyTracker) {
+        return new StreamMetrics(registry, latencyTracker);
     }
 
     @Bean

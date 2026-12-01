@@ -7,6 +7,8 @@ import io.github.zxkgbwl.llmgateway.common.RequestTrace;
 import io.github.zxkgbwl.llmgateway.metrics.StreamMetrics;
 import io.github.zxkgbwl.llmgateway.provider.*;
 import io.github.zxkgbwl.llmgateway.quota.QuotaSettler;
+import io.github.zxkgbwl.llmgateway.routing.RequestProfile;
+import io.github.zxkgbwl.llmgateway.routing.RoutingStrategy;
 import io.github.zxkgbwl.llmgateway.tenant.Tenant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,15 +43,17 @@ public class ChatCompletionsController {
     private final ResponseCache cache;
     static final String CACHE_HEADER = "x-gateway-cache";
     private final CacheSettler cacheSettler;
+    private final RoutingStrategy strategy;
 
-    public ChatCompletionsController(FailoverClient client, ProviderRouter router,  ObjectMapper json,
+    public ChatCompletionsController(FailoverClient client, ProviderRouter router, ObjectMapper json,
                                      QuotaSettler settler,
                                      @Value("${gateway.quota.input-factor: 1.3}") double inputFactor,
                                      @Value("${gateway.timeouts.first-token-seconds:60}") long firstTokenSeconds,
                                      @Value("${gateway.failover.first-byte-budget-seconds:15}") long firstByteBudgetSeconds,
                                      StreamMetrics metrics,
                                      ResponseCache cache,
-                                     CacheSettler cacheSettler) {
+                                     CacheSettler cacheSettler,
+                                     RoutingStrategy strategy) {
         // 首 token 超时必须比首字节总预算长：首字节前的失败要交给 FailoverClient 重试或切换
         if (firstTokenSeconds <= firstByteBudgetSeconds) {
             throw new IllegalStateException("gateway.timeouts.first-token-seconds (" + firstTokenSeconds
@@ -64,6 +68,7 @@ public class ChatCompletionsController {
         this.metrics = metrics;
         this.cache = cache;
         this.cacheSettler = cacheSettler;
+        this.strategy = strategy;
     }
 
     @PostMapping("/v1/chat/completions")
@@ -103,15 +108,18 @@ public class ChatCompletionsController {
                                                        int estimatedInput, Consumer<CachedAnswer> store) {
         return Flux.defer(() -> {
             OpenAiChunkEncoder encoder = new OpenAiChunkEncoder(json, request.model(), request.includeUsage());
+                    // 路由只决定尝试顺序；重试、切换、冷却仍在 FailoverClient 里
+                    List<Candidate> ordered = strategy.order(
+                            new RequestProfile(request.model(), estimatedInput, chatRequest.maxTokens()), candidateList);
             RequestTrace trace = RequestTrace.start();
-            StreamMetrics.Recorder rec = metrics.start(tenant.id(), request.model(), trace);
-            Flux<StreamEvent> events = rec.observe(settler.meter(tenant,
+            StreamMetrics.Recorder recorder = metrics.start(tenant.id(), request.model(), trace);
+            Flux<StreamEvent> events = recorder.observe(settler.meter(tenant,
                     request.model(),
                     estimatedInput,
                     chatRequest.maxTokens(),
                     trace,
                     () -> FirstTokenTimeout.apply(
-                            client.streamWithFailover(candidateList, chatRequest, trace::onAttempt),
+                            client.streamWithFailover(ordered, chatRequest, trace::onAttempt),
                             firstTokenTimeout)));
             events = new AnswerRecorder().record(events, store);
             return events.concatMapIterable(encoder::encode)

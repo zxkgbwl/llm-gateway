@@ -12,6 +12,7 @@ import java.util.Optional;
 public final class PriceTable {
     public static final PriceTable EMPTY = new PriceTable(List.of());
 
+    //record price, 记录input， output 和缓存token的价格，单位
     public record Price(BigDecimal input, BigDecimal output, BigDecimal cacheRead) {
         public Price {
             if (cacheRead == null) cacheRead = input;

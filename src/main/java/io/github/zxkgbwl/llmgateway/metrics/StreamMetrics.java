@@ -3,6 +3,7 @@ package io.github.zxkgbwl.llmgateway.metrics;
 import io.github.zxkgbwl.llmgateway.common.RequestTrace;
 import io.github.zxkgbwl.llmgateway.provider.StreamEvent;
 import io.github.zxkgbwl.llmgateway.provider.Usage;
+import io.github.zxkgbwl.llmgateway.routing.LatencyTracker;
 import io.github.zxkgbwl.llmgateway.token.TokenEstimator;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -27,9 +28,12 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class StreamMetrics {
     private final MeterRegistry registry;
+    private final LatencyTracker latency;
 
-    public StreamMetrics(MeterRegistry registry) {
+
+    public StreamMetrics(MeterRegistry registry, LatencyTracker latency) {
         this.registry = registry;
+        this.latency = latency;
     }
 
     /** 每次订阅新建一个（有状态） */
@@ -89,8 +93,12 @@ public class StreamMetrics {
             timer("gateway.ttft", tags, Duration.ofMillis(10), Duration.ofSeconds(60))
                     .record(firstTextNanos - trace.startNanos(), TimeUnit.NANOSECONDS);
             // 上游视角：只算实际服务的那次尝试，用来区分“厂商慢”和“网关 / 切换慢”
+            // 上游视角：只算实际服务的那次尝试，用来区分“厂商慢”和“网关 / 切换慢”
+            long upstreamNanos = firstTextNanos - trace.attemptStartNanos();
             timer("gateway.upstream.ttft", tags, Duration.ofMillis(10), Duration.ofSeconds(60))
-                    .record(firstTextNanos - trace.attemptStartNanos(), TimeUnit.NANOSECONDS);
+                    .record(upstreamNanos, TimeUnit.NANOSECONDS);
+            // 喂给延迟路由：只有正常完成的流才有样本
+            latency.record(trace.providerKey(), upstreamNanos);
 
             // 一个 chunk 可能含多个 token，所以用总时长 / token 数，不用 chunk 间隔
             int output = outputTokens();
