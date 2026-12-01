@@ -11,10 +11,12 @@ import java.util.concurrent.TimeoutException;
  * <p>首字节后的错误已经在 StreamingClient 里变成 StreamError 事件，不会走到这里。
  */
 public enum ErrorClass {
-    /** 连接失败、获取连接池超时、首字节前超时、上游 5xx / 529：同一候选重试 1 次，再切换 */
+    /** 连接失败、获取连接池超时、首字节前超时、5xx(不含503， 529)、408：同一候选重试 1 次，再切换 */
     RETRYABLE,
     /** 上游 429：记冷却，直接切换（马上重试同一个只会再吃一次 429） */
     RATE_LIMITED,
+    /** 上游 503 / 529（过载）：原地重试只会加重对方压力，直接切换；不记冷却 */
+    OVERLOADED,
     /** 上游 401 / 403：Key 或权限配错了，重试没有意义；切换并打 ERROR 日志 */
     PROVIDER_MISCONFIGURED,
     /** 上游 400 等其余 4xx：请求本身有问题，换厂商大概率一样；不重试，返回给客户端 */
@@ -47,7 +49,12 @@ public enum ErrorClass {
             return PROVIDER_MISCONFIGURED;
         }
 
-        // 529 是 Anthropic 的 overloaded，包含在 >= 500 里
+        // 503 / 529（Anthropic 的 overloaded）：过载，直接切换，不原地重试
+        if (statusCode == 503 || statusCode == 529) {
+            return OVERLOADED;
+        }
+
+        // 其余 5xx（500 / 502 / 504）和 408 可能是偶发，同一候选重试 1 次
         if (statusCode >= 500 || statusCode == 408) {
             return RETRYABLE;
         }

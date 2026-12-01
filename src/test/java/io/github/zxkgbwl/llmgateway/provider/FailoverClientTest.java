@@ -83,8 +83,19 @@ class FailoverClientTest {
 
     @Test
     void preFirstByte503_retriesOnceThenSwitches() {
-        FailoverClient client = buildClient(p -> p.equals("a")
-                ? Flux.error(http(503, null))
+        FailoverClient client = buildClient(p -> p.equals("a") ? Flux.error(http(503, null))
+                : Flux.just(HELLO, DONE));
+
+        StepVerifier.create(client.streamWithFailover(List.of(a, b), REQUEST))
+                .expectNext(HELLO, DONE)
+                .verifyComplete();
+        assertEquals(List.of("a", "b"), calls);
+    }
+
+
+    @Test
+    void preFirstByte500_retriesOnceThenSwitches() {
+        FailoverClient client = buildClient(p -> p.equals("a") ? Flux.error(http(500, null))
                 : Flux.just(HELLO, DONE));
 
         StepVerifier.create(client.streamWithFailover(List.of(a, b), REQUEST))
@@ -92,7 +103,6 @@ class FailoverClientTest {
                 .verifyComplete();
         assertEquals(List.of("a", "a", "b"), calls);
     }
-
     @Test
     void errorAfterFirstByte_doesNotSwitch() {
         // 首字节后的错误在 StreamingClient 里已经是 StreamError 事件，FailoverClient 不应切换

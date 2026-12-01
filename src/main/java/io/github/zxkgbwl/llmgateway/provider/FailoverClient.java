@@ -159,7 +159,7 @@ public class FailoverClient {
                             cooldownRegistry.markRateLimited(candidate.key(), ((UpstreamHttpException) e).retryAfter());
                             yield attempt(candidateList, index + 1, 1, request, deadline, failures, listener);
                         }
-                        case PROVIDER_MISCONFIGURED ->
+                        case PROVIDER_MISCONFIGURED, OVERLOADED ->
                                 attempt(candidateList, index + 1, 1, request, deadline, failures, listener);
                         case CLIENT_ERROR, INTERNAL -> Flux.<StreamEvent>error(e);
                     };

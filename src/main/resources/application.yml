@@ -60,6 +60,7 @@ gateway:
 
   ollama:
     base-url: http://localhost:11434/v1
+
   pricing:
     - provider: gemini
       model: gemini-3.1-flash-lite
@@ -87,6 +88,9 @@ gateway:
       dimensions: 768          # 改维度要先 FT.DROPINDEX idx:cache:sem 再重启
       threshold: 0.96          # 余弦相似度下限，先占位；第 3 步用实验数据校准
       timeout-ms: 1500         # embedding + 检索的总时限，超时按未命中走上游
+  routing:
+    strategy: cheapest     # config / cheapest / latency；先保持 config，确认行为不变再切换
+    fallback-providers: ollama   # 降级层厂商名（ProtocolAdapter.providerName），多个用逗号分隔
 
 management:
   endpoints:

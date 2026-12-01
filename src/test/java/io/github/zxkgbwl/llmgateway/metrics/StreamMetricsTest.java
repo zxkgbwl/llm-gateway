@@ -3,6 +3,7 @@ package io.github.zxkgbwl.llmgateway.metrics;
 import io.github.zxkgbwl.llmgateway.common.ChatRequest;
 import io.github.zxkgbwl.llmgateway.common.RequestTrace;
 import io.github.zxkgbwl.llmgateway.provider.*;
+import io.github.zxkgbwl.llmgateway.routing.LatencyTracker;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
@@ -24,7 +25,8 @@ class StreamMetricsTest {
     private final Candidate cand = new Candidate(new StubAdapter("gemini"), "g");
     private final VirtualTimeScheduler vts = VirtualTimeScheduler.create();
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
-    private final StreamMetrics metrics = new StreamMetrics(registry);
+    private final LatencyTracker latencyTracker = new LatencyTracker();
+    private final StreamMetrics metrics = new StreamMetrics(registry, latencyTracker);
 
     private static Mono<StreamEvent> after(long ms, StreamEvent e) {
         return Mono.delay(Duration.ofMillis(ms)).map(x -> e);
