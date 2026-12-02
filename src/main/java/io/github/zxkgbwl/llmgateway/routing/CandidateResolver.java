@@ -1,4 +1,4 @@
-package io.github.zxkgbwl.llmgateway.api;
+package io.github.zxkgbwl.llmgateway.routing;
 
 import io.github.zxkgbwl.llmgateway.provider.Candidate;
 import io.github.zxkgbwl.llmgateway.provider.ProtocolAdapter;
@@ -12,14 +12,14 @@ import java.util.Map;
 /**
  * 按模型名的前缀路由到对应厂商。
  */
-public final class ProviderRouter {
+public final class CandidateResolver {
 
     private final Map<String, ProtocolAdapter> byPrefix;
     private final Map<String, List<Candidate>> aliases;
 
-    public ProviderRouter(Map<String, ProtocolAdapter> byPrefix,
-                          Map<String, ProtocolAdapter> byProvider,
-                          Map<String, List<ModelAliasProperties.CandidateConfig>> models) {
+    public CandidateResolver(Map<String, ProtocolAdapter> byPrefix,
+                             Map<String, ProtocolAdapter> byProvider,
+                             Map<String, List<ModelAliasProperties.CandidateConfig>> models) {
 
         this.byPrefix = Map.copyOf(byPrefix);
 
@@ -42,7 +42,7 @@ public final class ProviderRouter {
         this.aliases = Map.copyOf(resolved);
     }
 
-        public List<Candidate> route(String model) {
+        public List<Candidate> resolve(String model) {
             List<Candidate> alias = aliases.get(model);
             if (alias != null) {
                 return alias;

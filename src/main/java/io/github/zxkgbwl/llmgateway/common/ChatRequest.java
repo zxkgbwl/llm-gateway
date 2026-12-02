@@ -17,10 +17,10 @@ public record ChatRequest(String model, List<Message> messages, int maxTokens) {
 
     public ChatRequest {
         if (messages == null || messages.isEmpty()) {
-            throw new IllegalArgumentException("messages must not be empty");
+            throw new InvalidRequestException("messages must not be empty");
         }
         if (maxTokens <= 0) {
-            throw new IllegalArgumentException("maxTokens must be positive");
+            throw new InvalidRequestException("max_tokens must be positive");
         }
         messages = List.copyOf(messages);
     }

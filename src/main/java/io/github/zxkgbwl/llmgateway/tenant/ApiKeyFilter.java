@@ -27,7 +27,7 @@ public final class ApiKeyFilter implements WebFilter {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
-        if (!exchange.getRequest().getPath().value().startsWith("/v1")) {
+        if (!exchange.getRequest().getPath().value().startsWith("/v1/")) {
             return chain.filter(exchange);
         }
 

@@ -7,6 +7,7 @@ import io.github.zxkgbwl.llmgateway.common.RequestTrace;
 import io.github.zxkgbwl.llmgateway.metrics.StreamMetrics;
 import io.github.zxkgbwl.llmgateway.provider.*;
 import io.github.zxkgbwl.llmgateway.quota.QuotaSettler;
+import io.github.zxkgbwl.llmgateway.routing.CandidateResolver;
 import io.github.zxkgbwl.llmgateway.routing.RequestProfile;
 import io.github.zxkgbwl.llmgateway.routing.RoutingStrategy;
 import io.github.zxkgbwl.llmgateway.tenant.Tenant;
@@ -34,7 +35,7 @@ public class ChatCompletionsController {
     private static final Logger log = LoggerFactory.getLogger(ChatCompletionsController.class);
 
     private final FailoverClient client;
-    private final ProviderRouter router;
+    private final CandidateResolver router;
     private final ObjectMapper json;
     private final QuotaSettler settler;
     private final double inputFactor;
@@ -45,7 +46,7 @@ public class ChatCompletionsController {
     private final CacheSettler cacheSettler;
     private final RoutingStrategy strategy;
 
-    public ChatCompletionsController(FailoverClient client, ProviderRouter router, ObjectMapper json,
+    public ChatCompletionsController(FailoverClient client, CandidateResolver router, ObjectMapper json,
                                      QuotaSettler settler,
                                      @Value("${gateway.quota.input-factor: 1.3}") double inputFactor,
                                      @Value("${gateway.timeouts.first-token-seconds:60}") long firstTokenSeconds,
@@ -80,7 +81,7 @@ public class ChatCompletionsController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only stream=true is supported");
         }
         Tenant tenant = exchange.getRequiredAttribute(Tenant.ATTR);
-        List<Candidate> candidateList = router.route(request.model());
+        List<Candidate> candidateList = router.resolve(request.model());
         ChatRequest chatRequest = toChatRequest(request, tenant.defaultMaxTokens());
         int estimatedInput = QuotaSettler.estimateInput(chatRequest, inputFactor);
 

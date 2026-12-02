@@ -27,6 +27,7 @@ public class FakeGeminiController {
     @PostMapping("/v1beta/models/{spec}")
     public Flux<ServerSentEvent<String>> stream(@PathVariable("spec") String spec) {
         return Flux.interval(Duration.ofMillis(100))
+                .onBackpressureBuffer()   // 下游还没 request 时先缓冲，否则 interval 会抛 OverflowException
                 .take(300)
                 .map(i -> CHUNK)
                 .concatWith(Mono.just(LAST))

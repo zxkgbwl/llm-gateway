@@ -13,7 +13,9 @@ import io.github.zxkgbwl.llmgateway.provider.*;
 import io.github.zxkgbwl.llmgateway.quota.QuotaSettler;
 import io.github.zxkgbwl.llmgateway.quota.RedisTpmLimiter;
 import io.github.zxkgbwl.llmgateway.quota.TpmLimiter;
+import io.github.zxkgbwl.llmgateway.routing.CandidateResolver;
 import io.github.zxkgbwl.llmgateway.routing.LatencyTracker;
+import io.github.zxkgbwl.llmgateway.routing.ModelAliasProperties;
 import io.github.zxkgbwl.llmgateway.sse.SseDecoder;
 import io.github.zxkgbwl.llmgateway.tenant.ApiKeyFilter;
 import io.lettuce.core.ClientOptions;
@@ -133,11 +135,11 @@ public class GatewayConfig {
 
 
     @Bean
-    public ProviderRouter providerRouter(@Value("${GEMINI_API_KEY}") String geminiKey,
-                                         @Value("${ANTHROPIC_API_KEY}") String anthropicKey,
-                                         @Value("${gateway.ollama.base-url:http://localhost:11434/v1}") String ollamaUrl,
-                                         ModelAliasProperties modelProperties,
-                                         Environment env) {
+    public CandidateResolver providerRouter(@Value("${GEMINI_API_KEY}") String geminiKey,
+                                            @Value("${ANTHROPIC_API_KEY}") String anthropicKey,
+                                            @Value("${gateway.ollama.base-url:http://localhost:11434/v1}") String ollamaUrl,
+                                            ModelAliasProperties modelProperties,
+                                            Environment env) {
         ProtocolAdapter gemini = new GeminiAdapter("https://generativelanguage.googleapis.com", geminiKey);
         ProtocolAdapter anthropic = new AnthropicAdapter("https://api.anthropic.com", anthropicKey);
         // Ollama 提供 OpenAI 兼容接口，直接复用 OpenAiAdapter；本地服务不校验 Key，随便填一个
@@ -156,7 +158,7 @@ public class GatewayConfig {
         Map<String, ProtocolAdapter> byProvider = List.of(gemini, anthropic, ollama).stream()
                 .collect(Collectors.toMap(ProtocolAdapter::providerName, Function.identity()));
 
-        return new ProviderRouter(byPrefix, byProvider, modelProperties.models());
+        return new CandidateResolver(byPrefix, byProvider, modelProperties.models());
     }
 
     @Bean
