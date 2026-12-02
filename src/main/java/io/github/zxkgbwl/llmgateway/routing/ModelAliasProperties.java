@@ -1,4 +1,4 @@
-package io.github.zxkgbwl.llmgateway.api;
+package io.github.zxkgbwl.llmgateway.routing;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
