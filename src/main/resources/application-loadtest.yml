@@ -1,0 +1,16 @@
+# 压测专用配置，只在 loadtest profile 下生效（假 Key，可以公开）
+gateway:
+  tenants:
+    - id: loadtest
+      key-sha256: 3b2d033e80a9944bad1d16e1880d7f0ff5c55100e1cd2382ccb5b1481f0b91c4   # vk-load-123
+      tpm: 1000000000                    # 足够大，压测不被网关自己的 429 挡住
+      default-max-tokens: 300
+  cache:
+    semantic:
+      enabled: false                     # 否则每个请求都会去调真实 embedding
+
+  pricing:
+    - provider: gemini
+      model: fake-model
+      input-per-mtok: 0.10
+      output-per-mtok: 0.40
