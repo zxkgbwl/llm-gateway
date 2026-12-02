@@ -49,10 +49,11 @@ public final class SemanticCache {
                         (l.hit() ? hit : miss).increment();
                         record(start, l.hit() ? "hit" : "miss");
                         // 校准阈值的原始数据；第 8 周改成 DEBUG
-                        log.info("语义缓存 {}：similarity={} question=\"{}\" nearest=\"{}\"",
-                                l.hit() ? "命中" : "未命中",
-                                l.nearest() == null ? "n/a" : String.format("%.4f", l.nearest().similarity()),
-                                scope.question(), l.nearest() == null ? "" : l.nearest().question());
+                        if (log.isDebugEnabled()) {   // 先判断级别，避免每个请求都白做一次 String.format
+                            log.debug("语义缓存 {}：similarity={}",
+                                    l.hit() ? "命中" : "未命中",
+                                    l.nearest() == null ? "n/a" : String.format("%.4f", l.nearest().similarity()));
+                        }
                     })
                     .onErrorResume(e -> {
                         error.increment();
