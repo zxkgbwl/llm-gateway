@@ -9,12 +9,12 @@ import java.util.Map;
  * gateway.models：模型别名 → 有序候选列表。按照优先级排序。
  */
 @ConfigurationProperties(prefix = "gateway")
-public record ModelAliasProperties(Map<String, List<CandidateConfig>> models) {
+public record MapAliasModels(Map<String, List<ProviderModel>> aliasModels) {
 
-    public record CandidateConfig (String provider, String model) {}
+    public record ProviderModel(String provider, String model) {}
 
-    public ModelAliasProperties {
-        models = models == null ? Map.of() : Map.copyOf(models);
+    public MapAliasModels {
+        aliasModels = aliasModels == null ? Map.of() : Map.copyOf(aliasModels);
     }
 }
 

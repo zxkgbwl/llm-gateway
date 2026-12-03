@@ -75,6 +75,7 @@ public class GatewayExceptionHandler {
         return ResponseEntity.status(status)
                 .headers(e.getHeaders())   // 保留框架带的头，比如 405 的 Allow
                 .body(error(message, type));
+
     }
 
     private static Map<String, Object> error(String message, String type) {

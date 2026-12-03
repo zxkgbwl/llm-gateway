@@ -1,9 +1,21 @@
 services:
+  redis:
+    image: redis:8            # Redis 8 已内置查询引擎（FT.* / HNSW），不需要 redis-stack
+    ports:
+      - "6379:6379"           # 和 application.yml 的 spring.data.redis 一致
+    command: [ "redis-server", "--save", "", "--appendonly", "no" ]   # 开发环境不落盘，重启即清空
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   kafka:
     image: apache/kafka:4.1.0      # 官方镜像，默认就是单节点 KRaft
     container_name: kafka
     ports:
       - "9092:9092"
+
   prometheus:
     image: prom/prometheus:v3.5.0
     container_name: prometheus

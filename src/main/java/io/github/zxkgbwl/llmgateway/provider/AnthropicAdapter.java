@@ -33,18 +33,25 @@ public final class AnthropicAdapter implements ProtocolAdapter {
 
     private static final String API_VERSION = "2023-06-01";
 
+    private final String providerName;
     private final String baseUrl;
     private final String apiKey;
 
     /** @param baseUrl e.g. https://api.anthropic.com */
     public AnthropicAdapter(String baseUrl, String apiKey) {
+        this("anthropic",baseUrl, apiKey);
+    }
+    /** @param baseUrl e.g. https://api.anthropic.com */
+    public AnthropicAdapter(String providerName, String baseUrl, String apiKey) {
+        this.providerName = providerName;
         this.baseUrl = UpstreamJson.stripTrailingSlash(baseUrl);
         this.apiKey = apiKey;
+
     }
 
     @Override
     public String providerName() {
-        return "anthropic";
+        return providerName;
     }
 
     @Override

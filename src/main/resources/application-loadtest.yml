@@ -10,7 +10,13 @@ gateway:
       enabled: false                     # 否则每个请求都会去调真实 embedding
 
   pricing:
-    - provider: gemini
+    - provider: fake
       model: fake-model
       input-per-mtok: 0.10
       output-per-mtok: 0.40
+
+  providers:
+    fake: # 假上游：同一进程里的 FakeGeminiController，走 Gemini 协议
+      type: gemini
+      base-url: http://localhost:${server.port}
+      api-key: fake-key

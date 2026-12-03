@@ -1,7 +1,7 @@
 {
-  "model": "flash",
+  "model": "gemini-3.1-flash-lite",
   "stream": true,
   "stream_options": {"include_usage": true},
   "max_tokens": 500,
-  "messages": [{"role": "user", "content": "Explain in 1 sentences what the KV cache is in LLM inference."}]
+  "messages": [{"role": "user", "content": "Explain in 2 sentences what the KV cache is in LLM inference."}]
 }

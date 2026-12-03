@@ -15,7 +15,7 @@ import io.github.zxkgbwl.llmgateway.quota.RedisTpmLimiter;
 import io.github.zxkgbwl.llmgateway.quota.TpmLimiter;
 import io.github.zxkgbwl.llmgateway.routing.CandidateResolver;
 import io.github.zxkgbwl.llmgateway.routing.LatencyTracker;
-import io.github.zxkgbwl.llmgateway.routing.ModelAliasProperties;
+import io.github.zxkgbwl.llmgateway.routing.MapAliasModels;
 import io.github.zxkgbwl.llmgateway.sse.SseDecoder;
 import io.github.zxkgbwl.llmgateway.tenant.ApiKeyFilter;
 import io.lettuce.core.ClientOptions;
@@ -57,7 +57,7 @@ import java.util.stream.Collectors;
  * 组件装配：所有依赖在构造时注入。API Key 从环境变量读取。
  */
 @Configuration
-@EnableConfigurationProperties({TenantProperties.class, ModelAliasProperties.class, PricingProperties.class})
+@EnableConfigurationProperties({TenantProperties.class, MapAliasModels.class, PricingProperties.class, ProviderProperties.class})
 public class GatewayConfig {
 
     private static final Logger log = LoggerFactory.getLogger(GatewayConfig.class);
@@ -104,10 +104,11 @@ public class GatewayConfig {
     @Bean
     public StreamingClient streamingClient(WebClient.Builder builder,
                                            @Value("${gateway.timeouts.connect-ms:3000}") int connectMs,
-                                           @Value("${gateway.timeouts.idle-seconds:30}") long idleSeconds) {
+                                           @Value("${gateway.timeouts.idle-seconds:30}") long idleSeconds,
+                                           @Value("${gateway.upstream.max-connections:2000}") int maxConnections) {
         // 每个流式请求会独占一条上游连接直到结束，连接池的大小决定了网关能同时承载多少个流
         ConnectionProvider pool = ConnectionProvider.builder("upstream")
-                .maxConnections(2000)
+                .maxConnections(maxConnections)
                 .pendingAcquireMaxCount(-1)
                 .build();
         WebClient webClient = builder
@@ -134,31 +135,16 @@ public class GatewayConfig {
     }
 
 
+    /** 厂商全部来自 gateway.providers：创建 adapter、建立前缀索引，配错启动即失败 */
     @Bean
-    public CandidateResolver providerRouter(@Value("${GEMINI_API_KEY}") String geminiKey,
-                                            @Value("${ANTHROPIC_API_KEY}") String anthropicKey,
-                                            @Value("${gateway.ollama.base-url:http://localhost:11434/v1}") String ollamaUrl,
-                                            ModelAliasProperties modelProperties,
-                                            Environment env) {
-        ProtocolAdapter gemini = new GeminiAdapter("https://generativelanguage.googleapis.com", geminiKey);
-        ProtocolAdapter anthropic = new AnthropicAdapter("https://api.anthropic.com", anthropicKey);
-        // Ollama 提供 OpenAI 兼容接口，直接复用 OpenAiAdapter；本地服务不校验 Key，随便填一个
-        ProtocolAdapter ollama = new OpenAiAdapter("ollama", ollamaUrl, "ollama");
+    public ProviderRegistry providerRegistry(ProviderProperties properties) {
+        return ProviderRegistry.from(properties);
+    }
 
-        Map<String, ProtocolAdapter> byPrefix = new HashMap<>();
-        byPrefix.put("gemini-", gemini);
-        byPrefix.put("claude-", anthropic);
-
-        // 仅压测用：只有在 loadtest profile 下才注册假上游的路由，正常运行时 fake- 模型会返回 400
-        if (env.acceptsProfiles(Profiles.of("loadtest"))) {
-            byPrefix.put("fake-", new GeminiAdapter("http://localhost:8080", "fake-key"));
-        }
-
-        // 别名配置里的 provider 名字 → 厂商（第 4 步加 Ollama 时在这里加一项）
-        Map<String, ProtocolAdapter> byProvider = List.of(gemini, anthropic, ollama).stream()
-                .collect(Collectors.toMap(ProtocolAdapter::providerName, Function.identity()));
-
-        return new CandidateResolver(byPrefix, byProvider, modelProperties.models());
+    /** 模型名 → 有序候选列表：别名来自 gateway.alias-models，非别名只接受 provider/model 显式写法 */
+    @Bean
+    public CandidateResolver candidateResolver(ProviderRegistry registry, MapAliasModels aliases, PriceTable prices) {
+        return new CandidateResolver(registry.byProvider(), aliases.aliasModels(), prices);
     }
 
     @Bean
