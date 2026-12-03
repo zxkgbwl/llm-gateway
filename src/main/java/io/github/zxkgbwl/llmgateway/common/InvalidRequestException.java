@@ -9,4 +9,9 @@ public class InvalidRequestException extends IllegalArgumentException{
     public InvalidRequestException(String message) {
         super(message);
     }
+
+    @Override
+    public String toString() {
+        return "Invalid Request";
+    }
 }

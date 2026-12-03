@@ -75,13 +75,18 @@ public class ChatCompletionsController {
     @PostMapping("/v1/chat/completions")
     public Mono<ResponseEntity<Flux<ServerSentEvent<String>>>> chat(
             @RequestBody ChatCompletionRequest request,
-            @RequestHeader(value = CACHE_HEADER, required = false) String cacheDirective, ServerWebExchange exchange) {
+            @RequestHeader(value = CACHE_HEADER, required = false) String cacheDirective,
+            ServerWebExchange exchange) {
 
+        //本模型目前只支持stream，不支持多模态
         if (!Boolean.TRUE.equals(request.stream())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only stream=true is supported");
         }
         Tenant tenant = exchange.getRequiredAttribute(Tenant.ATTR);
+
         List<Candidate> candidateList = router.resolve(request.model());
+
+
         ChatRequest chatRequest = toChatRequest(request, tenant.defaultMaxTokens());
         int estimatedInput = QuotaSettler.estimateInput(chatRequest, inputFactor);
 

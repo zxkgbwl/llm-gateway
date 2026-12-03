@@ -43,4 +43,9 @@ public final class PriceTable {
     public Optional<Price> find(Candidate candidate) {
         return Optional.ofNullable(byKey.get(candidate.key()));
     }
+
+    /** 该厂商下的这个模型是否配了价格；显式 provider/model 写法用它做白名单 */
+    public boolean has(String provider, String model) {
+        return byKey.containsKey(provider + ":" + model);
+    }
 }

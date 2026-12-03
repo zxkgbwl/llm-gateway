@@ -28,7 +28,7 @@ export const options = {
 
 export default function () {
   const body = JSON.stringify({
-    model: 'fake-model',
+    model: 'fake/fake-model',
     stream: true,
     max_tokens: 300,
     messages: [{ role: 'user', content: `load test ${__VU}-${__ITER}-${Date.now()}` }],

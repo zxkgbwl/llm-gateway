@@ -33,19 +33,25 @@ import java.util.stream.Collectors;
  * Verify field names against the current official docs.
  */
 public final class GeminiAdapter implements ProtocolAdapter {
-
+    private final String providerName;
     private final String baseUrl;
     private final String apiKey;
 
     /** @param baseUrl e.g. https://generativelanguage.googleapis.com */
     public GeminiAdapter(String baseUrl, String apiKey) {
+        this("gemini", baseUrl, apiKey);
+    }
+
+    /** 厂商名由配置决定（gateway.providers 的 key）：同一种协议可以有多个实例，比如压测用的假上游 */
+    public GeminiAdapter(String providerName, String baseUrl, String apiKey) {
+        this.providerName = providerName;
         this.baseUrl = UpstreamJson.stripTrailingSlash(baseUrl);
         this.apiKey = apiKey;
     }
 
     @Override
     public String providerName() {
-        return "gemini";
+        return providerName;
     }
 
     @Override

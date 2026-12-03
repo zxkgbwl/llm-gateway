@@ -1,5 +1,8 @@
 
 {
-  "contents": [{ "role": "user", "parts": [{ "text": "Introduce yourself in one sentence." }] }],
-  "generationConfig": { "maxOutputTokens": 5 }
+  "model": "gemini",
+  "stream": true,
+  "stream_options": {"include_usage": true},
+  "max_tokens": 500,
+  "messages": [{"role": "user", "content": "who are you in 3 sentences?"}]
 }
